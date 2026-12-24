@@ -1,7 +1,9 @@
 import ImageTracer from "imagetracerjs";
 import { normalizePath } from "../doc/pathData";
 import {
+  backgroundMask,
   buildMask,
+  hasTransparency,
   dilate,
   fillHoles,
   maskArea,
@@ -19,6 +21,8 @@ export interface TraceOptions {
   /** 0–255, used when the mask comes from darkness. */
   threshold: number;
   invert: boolean;
+  /** Outline mode: drop a solid-colour backdrop from opaque images. Default true. */
+  removeBackground?: boolean;
   /** Grow the outline by this many millimetres (outline mode). */
   offsetMm: number;
   /** Ignore holes inside the artwork so only the outside edge is cut (outline mode). */
@@ -118,7 +122,11 @@ export function traceImage(img: RawImage, opts: TraceOptions): TraceResult {
   const offsetPx = opts.mode === "outline" ? Math.max(0, opts.offsetMm / mmPerPx) : 0;
   const pad = Math.ceil(offsetPx) + 4;
 
-  let mask = buildMask(img, { source: opts.source, threshold: opts.threshold, invert: opts.invert });
+  const cutOut =
+    opts.mode === "outline" && opts.source === "auto" && !opts.invert && opts.removeBackground !== false && !hasTransparency(img)
+      ? backgroundMask(img)
+      : null;
+  let mask = cutOut ?? buildMask(img, { source: opts.source, threshold: opts.threshold, invert: opts.invert });
   if (maskArea(mask) === 0) {
     throw new TraceError("No artwork found. Try a different threshold or switch the mask source.");
   }

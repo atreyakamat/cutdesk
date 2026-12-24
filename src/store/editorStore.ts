@@ -1,3 +1,4 @@
+import type { ImageOutline } from "@/lib/trace/imageOutline";
 import { create } from "zustand";
 import { buildCutPlan } from "@/lib/doc/cutPlan";
 import { OPERATION_LABEL, createDefaultDoc, createLayer } from "@/lib/doc/defaults";
@@ -75,6 +76,7 @@ export interface NewObject {
   name?: string;
   layerId?: string;
   init?: Partial<Transform>;
+  style?: DesignObject["style"];
 }
 
 interface EditorState {
@@ -166,7 +168,7 @@ interface EditorState {
   align: (mode: AlignMode) => void;
   distribute: (axis: "h" | "v") => void;
   autoNest: () => void;
-  makeStickerSheet: (borderMm?: number) => void;
+  makeStickerSheet: (borderMm?: number, imageOutlines?: Record<string, ImageOutline>) => void;
   outlineSelection: (deltaMm: number) => void;
   combineSelection: (op: BooleanOp) => void;
   contourSelection: () => void;
@@ -584,6 +586,7 @@ export const useEditor = create<EditorState>()((set, get) => {
             ...DEFAULT_TRANSFORM,
             ...item.init,
             geo: item.geo,
+            ...(item.style ? { style: item.style } : {}),
           });
         }
         return { ...doc, layers, objects };
@@ -897,7 +900,7 @@ export const useEditor = create<EditorState>()((set, get) => {
       });
     },
 
-    makeStickerSheet: (borderMm = 3) => {
+    makeStickerSheet: (borderMm = 3, imageOutlines = {}) => {
       const targets = selectedObjects();
       if (targets.length === 0) {
         get().notify("info", "Select the designs to turn into stickers.");
@@ -911,24 +914,23 @@ export const useEditor = create<EditorState>()((set, get) => {
         for (const o of targets) {
           const rings = worldPolylines(o).map((pl) => pl.points);
           let geo: Geometry;
-          let bx: number;
-          let by: number;
-          if (rings.length) {
+          let transform: Transform;
+          const traced = imageOutlines[o.id];
+          if (traced) {
+            const { d: path, ...placed } = traced;
+            delete placed.artSrc;
+            geo = { kind: "path", d: path };
+            transform = placed;
+          } else if (rings.length) {
             const merged = booleanRings(rings, [], "union");
             const out = offsetRings(merged.length ? merged : rings, borderMm);
             const bb = ringsBBox(out);
             if (out.length === 0 || !bb) continue;
             geo = { kind: "path", d: ringsToPathData(out.map((r) => r.map((p) => ({ x: p.x - bb.minX, y: p.y - bb.minY })))) };
-            bx = bb.minX;
-            by = bb.minY;
+            transform = { ...DEFAULT_TRANSFORM, x: bb.minX, y: bb.minY };
           } else {
-            // No outline (e.g. an image): a rounded-rect border around the bounds.
-            const b = worldAABB(o);
-            const w = b.maxX - b.minX + borderMm * 2;
-            const h = b.maxY - b.minY + borderMm * 2;
-            geo = { kind: "rect", width: w, height: h, cornerRadius: Math.min(w, h) * 0.12 };
-            bx = b.minX - borderMm;
-            by = b.minY - borderMm;
+            // Nothing to follow (an image that couldn't be traced): add no border.
+            continue;
           }
           const gid = o.groupId ?? newId();
           const borderId = newId();
@@ -937,14 +939,16 @@ export const useEditor = create<EditorState>()((set, get) => {
             id: borderId,
             name: `${o.name} border`,
             layerId: cutLayerId ?? o.layerId,
-            ...DEFAULT_TRANSFORM,
-            x: bx,
-            y: by,
+            ...transform,
             geo,
+            // A traced border sits around artwork, so it mustn't paint over it.
+            ...(traced ? { style: { fill: "transparent" } } : {}),
             groupId: gid,
           });
           const oi = objects.findIndex((x) => x.id === o.id);
-          objects[oi] = { ...objects[oi], groupId: gid };
+          const art = objects[oi];
+          const newSrc = imageOutlines[o.id]?.artSrc;
+          objects[oi] = { ...art, groupId: gid, ...(newSrc && art.geo.kind === "image" ? { geo: { ...art.geo, src: newSrc } } : {}) };
           selAll.push(borderId, o.id);
           madeAny = true;
         }
