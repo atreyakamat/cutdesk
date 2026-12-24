@@ -63,6 +63,7 @@ function ImportInner() {
   const [threshold, setThreshold] = useState(128);
   const [invert, setInvert] = useState(false);
   const [holes, setHoles] = useState(true);
+  const [cutOutBg, setCutOutBg] = useState(true);
   const [smoothing, setSmoothing] = useState(4);
   const [keepRef, setKeepRef] = useState(true);
   const [result, setResult] = useState<TraceResult | null>(null);
@@ -97,6 +98,7 @@ function ImportInner() {
           invert,
           offsetMm,
           fillHoles: holes,
+          removeBackground: cutOutBg,
           smoothing,
           widthMm,
         });
@@ -110,7 +112,7 @@ function ImportInner() {
       }
     }, 180);
     return () => clearTimeout(t);
-  }, [img, mode, threshold, invert, offsetMm, holes, smoothing, widthMm]);
+  }, [img, mode, threshold, invert, offsetMm, holes, cutOutBg, smoothing, widthMm]);
 
   const choose = async () => {
     const f = await pickFile("image/*");
@@ -138,6 +140,7 @@ function ImportInner() {
         name: `${img.name} outline`,
         layerId,
         geo: { kind: "path", d: result.d },
+        ...(keepRef ? { style: { fill: "transparent" } } : {}),
         init: { x: x0 + result.originX * s, y: y0 + result.originY * s, scaleX: s, scaleY: s },
       },
     ];
@@ -246,6 +249,9 @@ function ImportInner() {
                     value={fromMm(offsetMm, unit)}
                     onCommit={(v) => setOffsetMm(toMm(v, unit))}
                   />
+                  <Row label="Remove background">
+                    <Toggle label="Remove background" checked={cutOutBg} onCheckedChange={setCutOutBg} />
+                  </Row>
                   <Row label="Ignore inner holes">
                     <Toggle label="Ignore inner holes" checked={holes} onCheckedChange={setHoles} />
                   </Row>

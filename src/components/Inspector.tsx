@@ -27,6 +27,8 @@ import {
   Unlink2,
   Unlock,
 } from "lucide-react";
+import type { DesignObject } from "@/lib/doc/types";
+import { imageOutline, type ImageOutline } from "@/lib/trace/imageOutline";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { buildCutPlan } from "@/lib/doc/cutPlan";
@@ -44,6 +46,20 @@ import { Row, Section, Select } from "./ui/Controls";
 import { IconButton } from "./ui/IconButton";
 import { NumberField } from "./ui/NumberField";
 import { cn } from "./ui/cn";
+
+/** Trace any images first so their borders follow the artwork, then build the sheet. */
+async function makeStickers(objs: readonly DesignObject[], borderMm: number) {
+  const outlines: Record<string, ImageOutline> = {};
+  for (const o of objs) {
+    if (o.geo.kind !== "image") continue;
+    try {
+      outlines[o.id] = await imageOutline(o, borderMm);
+    } catch (e) {
+      useEditor.getState().notify("error", `${o.name}: ${e instanceof Error ? e.message : "couldn't trace it."}`);
+    }
+  }
+  useEditor.getState().makeStickerSheet(borderMm, outlines);
+}
 
 function MatSection() {
   const mat = useEditor((s) => s.doc.mat);
@@ -752,7 +768,7 @@ function SelectionSection() {
 
           <button
             type="button"
-            onClick={() => store().makeStickerSheet(outlineMm)}
+            onClick={() => void makeStickers(objs, outlineMm)}
             className="inline-flex h-8 items-center justify-center gap-1.5 rounded-control bg-ink text-sm font-medium text-on-ink hover:opacity-90"
           >
             Make sticker sheet

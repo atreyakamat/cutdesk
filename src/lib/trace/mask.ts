@@ -31,6 +31,52 @@ export function hasTransparency(img: RawImage): boolean {
   return false;
 }
 
+/**
+ * Artwork on a solid backdrop (a JPG, or a PNG saved without transparency):
+ * flood in from the edges over pixels close to the backdrop colour, and treat
+ * everything left as artwork. Returns null when the edges aren't mostly one
+ * colour, or when nothing would be left.
+ */
+export function backgroundMask(img: RawImage, tolerance = 40): Uint8Array | null {
+  const { width, height, data } = img;
+  const edge: number[] = [];
+  for (let x = 0; x < width; x++) edge.push(x, (height - 1) * width + x);
+  for (let y = 1; y < height - 1; y++) edge.push(y * width, y * width + width - 1);
+
+  // The most common edge colour, in coarse buckets.
+  const buckets = new Map<number, number[]>();
+  for (const p of edge) {
+    const i = p * 4;
+    const key = ((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4);
+    const list = buckets.get(key);
+    if (list) list.push(p);
+    else buckets.set(key, [p]);
+  }
+  const top = [...buckets.values()].reduce((a, b) => (b.length > a.length ? b : a), [] as number[]);
+  const bg = [0, 1, 2].map((c) => top.reduce((n, p) => n + data[p * 4 + c], 0) / top.length);
+  const isBg = (p: number) => [0, 1, 2].every((c) => Math.abs(data[p * 4 + c] - bg[c]) <= tolerance);
+  if (edge.filter(isBg).length < edge.length * 0.7) return null;
+
+  const mask = new Uint8Array(width * height).fill(1);
+  const stack: number[] = [];
+  const visit = (p: number) => {
+    if (mask[p] === 1 && isBg(p)) {
+      mask[p] = 0;
+      stack.push(p);
+    }
+  };
+  edge.forEach(visit);
+  while (stack.length) {
+    const p = stack.pop()!;
+    const x = p % width;
+    if (x > 0) visit(p - 1);
+    if (x < width - 1) visit(p + 1);
+    if (p >= width) visit(p - width);
+    if (p < width * (height - 1)) visit(p + width);
+  }
+  return mask.includes(1) ? mask : null;
+}
+
 export function buildMask(img: RawImage, opts: MaskOptions): Uint8Array {
   const { width, height, data } = img;
   const mask = new Uint8Array(width * height);
